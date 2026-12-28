@@ -1,0 +1,49 @@
+name: Sync Release Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag name
+        required: true
+        type: string
+      android_sha:
+        description: Expected SHA-256 of DornaVPN-Android.apk
+        required: true
+        type: string
+      windows_sha:
+        description: Expected SHA-256 of DornaVPN-Windows-x64.zip
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch and verify release assets
+        env:
+          SOURCE_BASE: ${{ secrets.RELEASE_SOURCE_BASE }}
+          ANDROID_SHA: ${{ inputs.android_sha }}
+          WINDOWS_SHA: ${{ inputs.windows_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_BASE" || { echo "SOURCE_BASE_MISSING"; exit 1; }
+          BASE="${SOURCE_BASE%/}"
+          curl -fsSL "$BASE/api/v1/app/download" -o DornaVPN-Android.apk >/dev/null 2>&1 || { echo "ANDROID_FETCH_FAILED"; exit 1; }
+          curl -fsSL "$BASE/api/v1/app/windows/download" -o DornaVPN-Windows-x64.zip >/dev/null 2>&1 || { echo "WINDOWS_FETCH_FAILED"; exit 1; }
+          echo "$ANDROID_SHA  DornaVPN-Android.apk" | sha256sum -c -
+          echo "$WINDOWS_SHA  DornaVPN-Windows-x64.zip" | sha256sum -c -
+          echo "ANDROID_SIZE=$(stat -c%s DornaVPN-Android.apk)"
+          echo "WINDOWS_SIZE=$(stat -c%s DornaVPN-Windows-x64.zip)"
+
+      - name: Upload assets to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" DornaVPN-Android.apk DornaVPN-Windows-x64.zip -R "$GITHUB_REPOSITORY" --clobber
+          echo "SYNC_RELEASE_OK"
